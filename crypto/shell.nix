@@ -26,6 +26,7 @@ pkgs.mkShell rec {
   shellHook = ''
     export GOPATH="$HOME/go"
     export PATH="$GOPATH/bin:$PATH"
+    export GOFLAGS="-buildvcs=false" 
 
     export ALLOW_NINJA_ENV=true
     export USE_CCACHE=1
