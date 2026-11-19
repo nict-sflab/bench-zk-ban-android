@@ -30,20 +30,8 @@ pkgs.mkShell rec {
 
     export ALLOW_NINJA_ENV=true
     export USE_CCACHE=1
-    export ANDROID_API=23
-    export ZK_BAN_BENCH_PATH=.
-    export ZK_BAN_AAR=zk-ban-bench.aar
+    export ANDROID_API=30
 
-    if ! command -v gomobile >/dev/null 2>&1; then
-      go install golang.org/x/mobile/cmd/gomobile@latest
-    fi
-
-    gomobile init
-    gomobile bind \
-      -v \
-      -target=android \
-      -androidapi "$ANDROID_API" \
-      -o "$ZK_BAN_AAR" \
-      .
+    bash ./build-android.sh
   '';
 }

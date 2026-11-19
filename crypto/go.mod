@@ -1,6 +1,6 @@
 module github.com/akakou/benchzkban/crypto
 
-go 1.24.3
+go 1.26.8
 
 replace github.com/akakou/zk-ban-system => ../../zk-ban-system
 
@@ -12,31 +12,35 @@ replace github.com/akakou/gnark-serializable => ../../gnark-serializable
 
 replace github.com/akakou/zk-ban-system/dump => ../../zk-ban-system/dump
 
+replace github.com/akakou/zk-ban-comparisons/abration => ../../zk-ban-comparison-targets/abration
+
+replace linkg16 => ../../linkg16
+
+// gnark's optional Solidity tool is not used by the Android benchmark.
+exclude github.com/consensys/gnark-solidity-checker v0.2.0
+
 require (
 	github.com/akakou/zk-ban v0.0.0-00010101000000-000000000000
-	golang.org/x/mobile v0.0.0-20250808145247-395d808d53cd
+	github.com/akakou/zk-ban-comparisons/abration v0.0.0-00010101000000-000000000000
+	github.com/consensys/gnark v0.16.4
+	golang.org/x/mobile v0.0.0-20260908204917-8b95e45f8d3e
+	golang.org/x/sys v0.48.0
 )
 
 require (
-	github.com/akakou/gnark-precomputes v0.0.0-00010101000000-000000000000 // indirect
-	github.com/akakou/gnark-serializable v0.0.0-00010101000000-000000000000 // indirect
-	github.com/bits-and-blooms/bitset v1.22.0 // indirect
+	github.com/bits-and-blooms/bitset v1.25.0 // indirect
 	github.com/blang/semver/v4 v4.0.0 // indirect
-	github.com/consensys/gnark v0.13.0 // indirect
-	github.com/consensys/gnark-crypto v0.18.0 // indirect
-	github.com/fxamacker/cbor/v2 v2.8.0 // indirect
-	github.com/google/pprof v0.0.0-20250607225305-033d6d78b36a // indirect
-	github.com/iden3/go-iden3-crypto v0.0.17 // indirect
-	github.com/ingonyama-zk/icicle-gnark/v3 v3.2.2 // indirect
-	github.com/liyue201/gnark-circomlib v0.0.0-20241024021655-892bf7c71a20 // indirect
-	github.com/mattn/go-colorable v0.1.14 // indirect
-	github.com/mattn/go-isatty v0.0.20 // indirect
+	github.com/consensys/gnark-crypto v0.22.0 // indirect
+	github.com/fxamacker/cbor/v2 v2.9.2 // indirect
+	github.com/google/pprof v0.0.0-20260802141513-ef3492d7dac3 // indirect
+	github.com/mattn/go-colorable v0.1.15 // indirect
+	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ronanh/intcomp v1.1.1 // indirect
-	github.com/rs/zerolog v1.34.0 // indirect
+	github.com/rs/zerolog v1.35.1 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
-	golang.org/x/crypto v0.39.0 // indirect
-	golang.org/x/mod v0.27.0 // indirect
-	golang.org/x/sync v0.16.0 // indirect
-	golang.org/x/sys v0.35.0 // indirect
-	golang.org/x/tools v0.36.0 // indirect
+	golang.org/x/crypto v0.57.0 // indirect
+	golang.org/x/mod v0.41.0 // indirect
+	golang.org/x/sync v0.23.0 // indirect
+	golang.org/x/tools v0.50.0 // indirect
+	linkg16 v0.0.0 // indirect
 )
