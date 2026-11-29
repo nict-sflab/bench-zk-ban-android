@@ -25,7 +25,7 @@ func BenchmarkClassic(path string) string {
 func runClassicBenchmarks(path string, report *benchmarkReport) {
 	for _, count := range classicRevocationCounts {
 		fmt.Fprintf(report.output, "classic revocations=%d phase=prepare\n", count)
-		result, err := benchmarkAblation(path, count, 1)
+		result, err := benchmarkAblation(path, count, 5)
 		if err == nil {
 			// Retain the measurement even if persisting it fails.
 			report.add(result, "")
