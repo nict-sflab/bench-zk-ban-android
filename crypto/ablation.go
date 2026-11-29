@@ -11,7 +11,7 @@ import (
 	"runtime"
 	"time"
 
-	abr "github.com/akakou/zk-ban-comparisons/abration"
+	abl "github.com/akakou/zk-ban-comparisons/ablation"
 	"github.com/akakou/zk-ban/primitives"
 	"github.com/akakou/zk-ban/snark"
 	zkbanwitness "github.com/akakou/zk-ban/witness"
@@ -21,7 +21,7 @@ import (
 	"github.com/consensys/gnark/frontend/cs/r1cs"
 )
 
-var classicRevocationCounts = []int{2569, 796, 32768}
+var classicRevocationCounts = []int{6508}
 
 type classicArtifacts struct {
 	Revocations     int   `json:"revocations"`
@@ -50,7 +50,7 @@ func classicDir(path string, revocations int) string {
 // Return the verifying key for proof validation in tests; it is not benchmarked.
 func dumpClassicArtifacts(path string, revocations int) (classicArtifacts, groth16.VerifyingKey, error) {
 	artifacts := classicArtifacts{Revocations: revocations}
-	template := &abr.ClassicCircuit{Entries: make([]abr.ClassicRevocationEntry, revocations)}
+	template := &abl.ClassicCircuit{Entries: make([]abl.ClassicRevocationEntry, revocations)}
 	ccs, err := frontend.Compile(snark.EcCurve.ScalarField(), r1cs.NewBuilder, template)
 	if err != nil {
 		return artifacts, nil, fmt.Errorf("compile classic: %w", err)
@@ -99,18 +99,18 @@ func writeClassicFile(path string, write func(io.Writer) error) (int64, error) {
 	return info.Size(), nil
 }
 
-// Match abration/bench's witness, including the public Target entry.
-func classicAssignment(revocations int) *abr.ClassicCircuit {
+// Match ablation/bench's witness, including the public Target entry.
+func classicAssignment(revocations int) *abl.ClassicCircuit {
 	secret := primitives.RandBigInt()
 	tagBase := zkbanwitness.MimcInitBigInt()
 	tag := new(big.Int).Add(&tagBase.Int, big.NewInt(1))
 	emptyNym := zkbanwitness.MimcInitBigInt()
-	entry := abr.ClassicRevocationEntry{Tag: tag, Nym: &emptyNym.Int}
-	entries := make([]abr.ClassicRevocationEntry, revocations)
+	entry := abl.ClassicRevocationEntry{Tag: tag, Nym: &emptyNym.Int}
+	entries := make([]abl.ClassicRevocationEntry, revocations)
 	for i := range entries {
 		entries[i] = entry
 	}
-	return &abr.ClassicCircuit{Entries: entries, SecretKey: &secret.Int, Target: entry}
+	return &abl.ClassicCircuit{Entries: entries, SecretKey: &secret.Int, Target: entry}
 }
 
 func loadClassicArtifacts(dir string) (constraint.ConstraintSystem, groth16.ProvingKey, error) {

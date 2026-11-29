@@ -11,7 +11,7 @@ import (
 
 func main() {
 	path := flag.String("path", "./", "directory for benchmark results")
-	classic := flag.Bool("classic", false, "run the Classic ablation instead of zk-BAN Sync")
+	classic := flag.Bool("classic", false, "run the Classic ablation instead of zk-BAN Sync/Auth/Update")
 	flag.Parse()
 	var results string
 	if *classic {
