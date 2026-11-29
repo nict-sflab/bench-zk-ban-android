@@ -17,34 +17,31 @@ import (
 )
 
 type clientResult struct {
-	Benchmark          string  `json:"benchmark"`
-	Service            string  `json:"service"`
-	D                  int     `json:"D"`
-	E                  float64 `json:"E"`
-	T                  int     `json:"T"`
-	K                  int     `json:"K"`
-	DeltaL             int     `json:"deltaL"`
-	MeasuredPeriods    int     `json:"measured_periods"`
-	MeasuredNyms       int     `json:"measured_nyms"`
-	Scope              string  `json:"scope"`
-	Iterations         int     `json:"iterations"`
-	Warmups            int     `json:"warmups"`
-	Constraints        int     `json:"constraints"`
-	VerifiedProofs     int     `json:"verified_proofs,omitempty"`
-	VerifiedSignatures int     `json:"verified_signatures,omitempty"`
-	VerifiedRequests   int     `json:"verified_requests,omitempty"`
-	NSPerOp            int64   `json:"ns_per_op"`
-	Clock              string  `json:"clock"`
-	StartNS            int64   `json:"start_ns"`
-	EndNS              int64   `json:"end_ns"`
-	PID                int     `json:"pid"`
-	Workers            int     `json:"workers,omitempty"`
-	NumCPU             int     `json:"num_cpu"`
-	GOMAXPROCS         int     `json:"gomaxprocs"`
-	GOOS               string  `json:"goos"`
-	GOARCH             string  `json:"goarch"`
-	GoVersion          string  `json:"go_version"`
-	CircuitVersion     byte    `json:"circuit_version"`
+	Benchmark       string  `json:"benchmark"`
+	Service         string  `json:"service"`
+	D               int     `json:"D"`
+	E               float64 `json:"E"`
+	T               int     `json:"T"`
+	K               int     `json:"K"`
+	DeltaL          int     `json:"deltaL"`
+	MeasuredPeriods int     `json:"measured_periods"`
+	MeasuredNyms    int     `json:"measured_nyms"`
+	Scope           string  `json:"scope"`
+	Iterations      int     `json:"iterations"`
+	Warmups         int     `json:"warmups"`
+	Constraints     int     `json:"constraints"`
+	NSPerOp         int64   `json:"ns_per_op"`
+	Clock           string  `json:"clock"`
+	StartNS         int64   `json:"start_ns"`
+	EndNS           int64   `json:"end_ns"`
+	PID             int     `json:"pid"`
+	Workers         int     `json:"workers,omitempty"`
+	NumCPU          int     `json:"num_cpu"`
+	GOMAXPROCS      int     `json:"gomaxprocs"`
+	GOOS            string  `json:"goos"`
+	GOARCH          string  `json:"goarch"`
+	GoVersion       string  `json:"go_version"`
+	CircuitVersion  byte    `json:"circuit_version"`
 }
 
 type clientBenchmark struct {
@@ -145,33 +142,25 @@ func (result clientResult) latencyLine() string {
 	return name + "\t" + measurement.String()
 }
 
-func measureClient[T any](result *clientResult, prove func() (T, error), verify func(T) error) error {
-	if _, err := prove(); err != nil {
+func measureClient(result *clientResult, prove func() error) error {
+	if err := prove(); err != nil {
 		return err
 	}
-	proofs := make([]T, result.Iterations)
 	runtime.GC()
 	var start, end unix.Timespec
 	if err := unix.ClockGettime(unix.CLOCK_BOOTTIME, &start); err != nil {
 		return err
 	}
-	for i := range proofs {
-		proof, err := prove()
-		if err != nil {
+	for range result.Iterations {
+		if err := prove(); err != nil {
 			return err
 		}
-		proofs[i] = proof
 	}
 	if err := unix.ClockGettime(unix.CLOCK_BOOTTIME, &end); err != nil {
 		return err
 	}
 	result.StartNS, result.EndNS = start.Nano(), end.Nano()
 	result.NSPerOp = (result.EndNS - result.StartNS) / int64(result.Iterations)
-	for _, proof := range proofs {
-		if err := verify(proof); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 

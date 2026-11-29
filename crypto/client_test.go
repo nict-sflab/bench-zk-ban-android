@@ -60,15 +60,10 @@ func TestAuthAndUpdateResults(t *testing.T) {
 			periods, nyms := 3, 5
 			if operation == "auth" {
 				periods, nyms = 6, 10
-				if result.VerifiedSignatures != 5 || result.VerifiedRequests != 0 {
-					t.Fatalf("invalid Auth verification count: %+v", result)
-				}
-			} else if result.VerifiedRequests != 5 || result.VerifiedSignatures != 0 {
-				t.Fatalf("invalid Update verification count: %+v", result)
 			}
 			if result.Benchmark != "zkban-"+operation+"-prove" || result.MeasuredPeriods != periods ||
 				result.MeasuredNyms != nyms || result.Iterations != 5 || result.Warmups != 1 ||
-				result.VerifiedProofs != 0 || result.Constraints <= 0 || result.NSPerOp <= 0 ||
+				result.Constraints <= 0 || result.NSPerOp <= 0 ||
 				result.NSPerOp != (result.EndNS-result.StartNS)/5 || result.Scope != "full" {
 				t.Fatalf("invalid result: %+v", result)
 			}

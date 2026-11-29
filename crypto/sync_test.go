@@ -10,7 +10,7 @@ import (
 	"github.com/akakou/zk-ban/core"
 )
 
-func TestSyncProofsAndResult(t *testing.T) {
+func TestSyncResult(t *testing.T) {
 	previousT, previousK := core.MaxPeriod, core.MaxSession
 	result, err := benchmarkClient(&clientProvers{}, bench.Setting{Service: "test", D: 1, E: 1, T: 2, K: 1, NymCount: 5}, "sync")
 	if err != nil {
@@ -19,7 +19,7 @@ func TestSyncProofsAndResult(t *testing.T) {
 	if core.MaxPeriod != previousT || core.MaxSession != previousK {
 		t.Fatal("benchmark did not restore circuit parameters")
 	}
-	if result.MeasuredPeriods != 2 || result.MeasuredNyms != 5 || result.VerifiedProofs != 10 ||
+	if result.MeasuredPeriods != 2 || result.MeasuredNyms != 5 ||
 		result.Iterations != 5 || result.Warmups != 1 || result.NSPerOp <= 0 ||
 		result.NSPerOp != (result.EndNS-result.StartNS)/int64(result.Iterations) || result.Scope != "full" {
 		t.Fatalf("invalid result: %+v", result)

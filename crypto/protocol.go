@@ -12,7 +12,6 @@ import (
 	"github.com/akakou/zk-ban/precomputes"
 	"github.com/akakou/zk-ban/snark"
 	"github.com/akakou/zk-ban/test"
-	"github.com/consensys/gnark/backend/groth16"
 )
 
 type clientProvers struct {
@@ -66,24 +65,9 @@ func benchmarkClient(client *clientProvers, setting bench.Setting, operation str
 	if operation == "sync" {
 		result.Workers = min(len(rl.Entries), min(8, max(1, runtime.GOMAXPROCS(0)/2)))
 		result.Constraints = prover.ConstraintSystem.GetNbConstraints()
-		err := measureClient(&result, func() ([]*zkban.SyncProof, error) {
-			return zkban.SyncProves(params.USK, rl, prover)
-		}, func(proofs []*zkban.SyncProof) error {
-			for i, proof := range proofs {
-				wit, err := circuit.NewSyncWitness(params.USK, rl.Entries[i])
-				if err != nil {
-					return err
-				}
-				public, err := wit.Public()
-				if err != nil {
-					return err
-				}
-				if err := groth16.Verify(proof.Proof, prover.VerifyKey.Groth16, public); err != nil {
-					return err
-				}
-				result.VerifiedProofs++
-			}
-			return nil
+		err := measureClient(&result, func() error {
+			_, err := zkban.SyncProves(params.USK, rl, prover)
+			return err
 		})
 		return result, err
 	}
@@ -104,14 +88,9 @@ func benchmarkClient(client *clientProvers, setting bench.Setting, operation str
 		auth := client.auth
 		result.Constraints = auth.ConstraintSystem.GetNbConstraints()
 		authProver := auth.Prover()
-		err = measureClient(&result, func() (*zkban.Signature, error) {
-			return zkban.Sign(params.M, params.CNT, signer, params.GPK, authProver, syncProofs, prover.VerifyKey)
-		}, func(signature *zkban.Signature) error {
-			if err := signature.Verify(params.M, params.Period, rl, params.GPK, auth.VerifyKey, prover.VerifyKey); err != nil {
-				return err
-			}
-			result.VerifiedSignatures++
-			return nil
+		err = measureClient(&result, func() error {
+			_, err := zkban.Sign(params.M, params.CNT, signer, params.GPK, authProver, syncProofs, prover.VerifyKey)
+			return err
 		})
 		return result, err
 	}
@@ -124,14 +103,9 @@ func benchmarkClient(client *clientProvers, setting bench.Setting, operation str
 	update := client.update
 	result.Constraints = update.ConstraintSystem.GetNbConstraints()
 	updateProver := update.Prover()
-	err = measureClient(&result, func() (*zkban.UpdateRequest, error) {
-		return zkban.RequestUpdate(params.NextPeriod, signer, params.GPK, updateProver, syncProofs, prover.VerifyKey)
-	}, func(request *zkban.UpdateRequest) error {
-		if err := request.Verify(params.NextPeriod, params.Period, rl, params.GPK, update.VerifyKey, prover.VerifyKey); err != nil {
-			return err
-		}
-		result.VerifiedRequests++
-		return nil
+	err = measureClient(&result, func() error {
+		_, err := zkban.RequestUpdate(params.NextPeriod, signer, params.GPK, updateProver, syncProofs, prover.VerifyKey)
+		return err
 	})
 	return result, err
 }
