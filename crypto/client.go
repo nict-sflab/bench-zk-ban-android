@@ -74,47 +74,35 @@ func clientBenchmarks() ([]clientBenchmark, error) {
 	return benchmarks, nil
 }
 
-func Benchmark(path string) string {
-	results, err := runClientBenchmarks(path)
-	if err != nil {
-		failure, _ := json.Marshal(map[string]string{"benchmark": "zkban-client", "error": err.Error()})
-		fmt.Fprintln(os.Stderr, err)
-		results += string(failure) + "\n"
-	}
-	return results
-}
-
-func runClientBenchmarks(path string) (string, error) {
+func runClientBenchmarks(path string, report *benchmarkReport) error {
 	benchmarks, err := clientBenchmarks()
 	if err != nil {
-		return "", err
+		return err
 	}
 	previousLogger := logger.Logger()
 	logger.Disable()
 	defer logger.Set(previousLogger)
-	fmt.Printf("goos: %s\ngoarch: %s\npkg: github.com/akakou/benchzkban/crypto\n", runtime.GOOS, runtime.GOARCH)
-	var results strings.Builder
+	fmt.Fprintf(report.output, "goos: %s\ngoarch: %s\npkg: github.com/akakou/benchzkban/crypto\n", runtime.GOOS, runtime.GOARCH)
 	var client clientProvers
 	for _, benchmark := range benchmarks {
 		runtime.GC()
-		fmt.Printf("%s service=%s D=%d E=%g T=%d K=%d phase=prepare\n", benchmark.operation,
+		fmt.Fprintf(report.output, "%s service=%s D=%d E=%g T=%d K=%d phase=prepare\n", benchmark.operation,
 			benchmark.setting.Service, benchmark.setting.D, benchmark.setting.E, benchmark.setting.T, benchmark.setting.K)
 		result, err := benchmarkClient(&client, benchmark.setting, benchmark.operation)
 		if err != nil {
-			return results.String(), fmt.Errorf("%s D=%d: %w", benchmark.operation, benchmark.setting.D, err)
+			return fmt.Errorf("%s service=%s D=%d: %w", benchmark.operation, benchmark.setting.Service, benchmark.setting.D, err)
 		}
 		encoded, err := json.Marshal(result)
 		if err != nil {
-			return results.String(), err
+			return err
 		}
+		// Retain the measurement even if persisting it fails.
+		report.add(string(encoded), result.latencyLine())
 		if err := appendClientResult(path, benchmark.operation, encoded); err != nil {
-			return results.String(), err
+			return fmt.Errorf("save %s service=%s D=%d: %w", benchmark.operation, benchmark.setting.Service, benchmark.setting.D, err)
 		}
-		fmt.Println(result.latencyLine())
-		results.Write(encoded)
-		results.WriteByte('\n')
 	}
-	return results.String(), nil
+	return nil
 }
 
 func newClientResult(setting bench.Setting, operation string) clientResult {

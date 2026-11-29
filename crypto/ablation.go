@@ -181,7 +181,6 @@ func benchmarkAblation(path string, revocations, iterations int) (string, error)
 	if err != nil {
 		return "", err
 	}
-	fmt.Println(string(encoded))
 	return string(encoded), nil
 }
 
