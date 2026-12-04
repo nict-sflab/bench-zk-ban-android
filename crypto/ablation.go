@@ -1,190 +1,207 @@
 package crypto
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math/big"
 	"os"
 	"path/filepath"
 	"runtime"
-	"time"
+	"sync"
 
 	abl "github.com/akakou/zk-ban-comparisons/ablation"
-	"github.com/akakou/zk-ban/primitives"
 	"github.com/akakou/zk-ban/snark"
-	zkbanwitness "github.com/akakou/zk-ban/witness"
+	"github.com/consensys/gnark-crypto/ecc/bls12-381/fr"
 	"github.com/consensys/gnark/backend/groth16"
+	blsGroth16 "github.com/consensys/gnark/backend/groth16/bls12-381"
+	"github.com/consensys/gnark/backend/witness"
 	"github.com/consensys/gnark/constraint"
+	blsCS "github.com/consensys/gnark/constraint/bls12-381"
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/r1cs"
+	"linkg16"
 )
 
 var classicRevocationCounts = []int{6508}
 
-type classicArtifacts struct {
-	Revocations     int   `json:"revocations"`
-	Constraints     int   `json:"constraints"`
-	CircuitBytes    int64 `json:"circuit_bytes"`
-	ProvingKeyBytes int64 `json:"proving_key_bytes"`
-}
-
 type classicResult struct {
-	classicArtifacts
-	Benchmark   string  `json:"benchmark"`
-	Iterations  int     `json:"iterations"`
-	LoadProveNS []int64 `json:"load_prove_ns"`
-	NSPerOp     int64   `json:"ns_per_op"`
-	NumCPU      int     `json:"num_cpu"`
-	GOMAXPROCS  int     `json:"gomaxprocs"`
-	GOOS        string  `json:"goos"`
-	GOARCH      string  `json:"goarch"`
+	Benchmark           string `json:"benchmark"`
+	Operation           string `json:"operation"`
+	Revocations         int    `json:"revocations"`
+	EntriesPerProof     int    `json:"entries_per_proof"`
+	ProofsPerOp         int    `json:"proofs_per_op"`
+	MeasuredRevocations int    `json:"measured_revocations"`
+	OmittedRevocations  int    `json:"omitted_revocations"`
+	Constraints         int    `json:"constraints"`
+	Scope               string `json:"scope"`
+	Iterations          int    `json:"iterations"`
+	Warmups             int    `json:"warmups"`
+	NSPerOp             int64  `json:"ns_per_op"`
+	Clock               string `json:"clock"`
+	StartNS             int64  `json:"start_ns"`
+	EndNS               int64  `json:"end_ns"`
+	PID                 int    `json:"pid"`
+	Workers             int    `json:"workers,omitempty"`
+	NumCPU              int    `json:"num_cpu"`
+	GOMAXPROCS          int    `json:"gomaxprocs"`
+	GOOS                string `json:"goos"`
+	GOARCH              string `json:"goarch"`
 }
 
-func classicDir(path string, revocations int) string {
-	return filepath.Join(path, "ablation", fmt.Sprintf("classic-%d", revocations))
+type classicProver struct {
+	ccs     constraint.ConstraintSystem
+	pk      groth16.ProvingKey
+	w       witness.Witness
+	shared  []fr.Element
+	keys    []*blsGroth16.VerifyingKey
+	known   [][]fr.Element
+	workers int
 }
 
-// Compile, set up and dump on the device running Benchmark, before timing starts.
-// Return the verifying key for proof validation in tests; it is not benchmarked.
-func dumpClassicArtifacts(path string, revocations int) (classicArtifacts, groth16.VerifyingKey, error) {
-	artifacts := classicArtifacts{Revocations: revocations}
-	template := &abl.ClassicCircuit{Entries: make([]abl.ClassicRevocationEntry, revocations)}
-	ccs, err := frontend.Compile(snark.EcCurve.ScalarField(), r1cs.NewBuilder, template)
-	if err != nil {
-		return artifacts, nil, fmt.Errorf("compile classic: %w", err)
+func prepareClassic(revocations int) (*classicProver, error) {
+	if revocations < 2*abl.RevocationsPerProof {
+		return nil, fmt.Errorf("classic requires at least %d revocations", 2*abl.RevocationsPerProof)
 	}
-	pk, vk, err := groth16.Setup(ccs)
-	if err != nil {
-		return artifacts, nil, fmt.Errorf("setup classic: %w", err)
-	}
-	dir := classicDir(path, revocations)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return artifacts, nil, err
-	}
-	artifacts.Constraints = ccs.GetNbConstraints()
-	artifacts.CircuitBytes, err = writeClassicFile(filepath.Join(dir, "ccs.bin"), func(w io.Writer) error {
-		_, err := ccs.WriteTo(w)
-		return err
-	})
-	if err != nil {
-		return artifacts, nil, err
-	}
-	artifacts.ProvingKeyBytes, err = writeClassicFile(filepath.Join(dir, "pk.dump"), pk.WriteDump)
-	if err != nil {
-		return artifacts, nil, err
-	}
-	fmt.Printf("constraints=%d ccs_size=%d proving_key_size=%d\n",
-		artifacts.Constraints, artifacts.CircuitBytes, artifacts.ProvingKeyBytes)
-	return artifacts, vk, nil
-}
-
-func writeClassicFile(path string, write func(io.Writer) error) (int64, error) {
-	f, err := os.Create(path)
-	if err != nil {
-		return 0, err
-	}
-	if err := write(f); err != nil {
-		_ = f.Close()
-		return 0, fmt.Errorf("write %s: %w", path, err)
-	}
-	if err := f.Close(); err != nil {
-		return 0, err
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return 0, err
-	}
-	return info.Size(), nil
-}
-
-// Match ablation/bench's witness, including the public Target entry.
-func classicAssignment(revocations int) *abl.ClassicCircuit {
-	secret := primitives.RandBigInt()
-	tagBase := zkbanwitness.MimcInitBigInt()
-	tag := new(big.Int).Add(&tagBase.Int, big.NewInt(1))
-	emptyNym := zkbanwitness.MimcInitBigInt()
-	entry := abl.ClassicRevocationEntry{Tag: tag, Nym: &emptyNym.Int}
-	entries := make([]abl.ClassicRevocationEntry, revocations)
-	for i := range entries {
-		entries[i] = entry
-	}
-	return &abl.ClassicCircuit{Entries: entries, SecretKey: &secret.Int, Target: entry}
-}
-
-func loadClassicArtifacts(dir string) (constraint.ConstraintSystem, groth16.ProvingKey, error) {
-	// Keep the original benchmark's ReadFile + ReadDump/ReadFrom sequence.
-	pkBin, err := os.ReadFile(filepath.Join(dir, "pk.dump"))
-	if err != nil {
-		return nil, nil, err
-	}
-	pk := groth16.NewProvingKey(snark.EcCurve)
-	if err := pk.ReadDump(bytes.NewReader(pkBin)); err != nil {
-		return nil, nil, fmt.Errorf("read classic proving key: %w", err)
-	}
-	ccsBin, err := os.ReadFile(filepath.Join(dir, "ccs.bin"))
-	if err != nil {
-		return nil, nil, err
-	}
-	ccs := groth16.NewCS(snark.EcCurve)
-	if _, err := ccs.ReadFrom(bytes.NewReader(ccsBin)); err != nil {
-		return nil, nil, fmt.Errorf("read classic circuit: %w", err)
-	}
-	return ccs, pk, nil
-}
-
-func proveClassic(dir string, assignment frontend.Circuit) (groth16.Proof, error) {
-	ccs, pk, err := loadClassicArtifacts(dir)
+	ccs, err := frontend.Compile(snark.EcCurve.ScalarField(), r1cs.NewBuilder, &abl.SyncCircuit{})
 	if err != nil {
 		return nil, err
 	}
-	wit, err := frontend.NewWitness(assignment, snark.EcCurve.ScalarField())
+	pk, vk, err := linkg16.Setup(ccs.(*blsCS.R1CS))
 	if err != nil {
 		return nil, err
 	}
-	return groth16.Prove(ccs, pk, wit)
-}
-
-func benchmarkAblation(path string, revocations, iterations int) (string, error) {
-	if revocations <= 0 || iterations <= 0 {
-		return "", fmt.Errorf("revocations and iterations must be positive")
+	var secret fr.Element
+	if _, err := secret.SetRandom(); err != nil {
+		return nil, err
 	}
-	fmt.Println("ready...")
-	assignment := classicAssignment(revocations)
-	// Always compile and set up here, including on Android. Existing dumps are replaced.
-	artifacts, _, err := dumpClassicArtifacts(path, revocations)
-	if err != nil {
-		return "", err
-	}
-	result := classicResult{
-		classicArtifacts: artifacts, Benchmark: "classic-load-prove", Iterations: iterations,
-		LoadProveNS: make([]int64, 0, iterations), NumCPU: runtime.NumCPU(),
-		GOMAXPROCS: runtime.GOMAXPROCS(0), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
-	}
-	fmt.Println("start...")
-	runtime.GC()
-	defer runtime.GC()
-	var total int64
-	for i := 0; i < iterations; i++ {
-		start := time.Now()
-		_, err := proveClassic(classicDir(path, revocations), assignment)
-		elapsed := time.Since(start).Nanoseconds()
+	secretInt := secret.BigInt(new(big.Int))
+	assignment := &abl.SyncCircuit{SecretKey: secretInt}
+	for i := range assignment.Entries {
+		tag := big.NewInt(int64(i + 1))
+		nym, err := snark.CommitHash(tag, secretInt)
 		if err != nil {
-			return "", fmt.Errorf("classic revocations=%d iteration=%d: %w", revocations, i+1, err)
+			return nil, err
 		}
-		result.LoadProveNS = append(result.LoadProveNS, elapsed)
-		total += elapsed
+		assignment.Entries[i] = abl.ClassicRevocationEntry{Tag: tag, Nym: new(big.Int).Add(nym, big.NewInt(1))}
 	}
-	result.NSPerOp = total / int64(iterations)
-	encoded, err := json.Marshal(result)
+	w, err := frontend.NewWitness(assignment, snark.EcCurve.ScalarField())
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return string(encoded), nil
+	public, err := w.Public()
+	if err != nil {
+		return nil, err
+	}
+	// Match comparison-targets: floor division leaves the remainder unmeasured.
+	proofCount := revocations / abl.RevocationsPerProof
+	p := &classicProver{ccs: ccs, pk: pk, w: w, shared: []fr.Element{secret},
+		keys: make([]*blsGroth16.VerifyingKey, proofCount), known: make([][]fr.Element, proofCount),
+		workers: min(proofCount, min(8, max(1, runtime.GOMAXPROCS(0)/2)))}
+	for i := range p.keys {
+		p.keys[i] = vk
+		p.known[i] = public.Vector().(fr.Vector)[1:]
+	}
+	return p, nil
+}
+
+func (p *classicProver) prove() ([]*blsGroth16.Proof, error) {
+	proofs := make([]*blsGroth16.Proof, len(p.keys))
+	errors := make([]error, len(proofs))
+	var wg sync.WaitGroup
+	for worker := 0; worker < p.workers; worker++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := worker; i < len(proofs); i += p.workers {
+				proof, err := groth16.Prove(p.ccs, p.pk, p.w)
+				if err != nil {
+					errors[i] = err
+					return
+				}
+				proofs[i] = proof.(*blsGroth16.Proof)
+			}
+		}(worker)
+	}
+	wg.Wait()
+	for _, err := range errors {
+		if err != nil {
+			return nil, err
+		}
+	}
+	return proofs, nil
+}
+
+func benchmarkClassic(p *classicProver, revocations, iterations int, operation string) (classicResult, error) {
+	result := classicResult{Operation: operation, Revocations: revocations,
+		EntriesPerProof: abl.RevocationsPerProof, ProofsPerOp: len(p.keys),
+		MeasuredRevocations: len(p.keys) * abl.RevocationsPerProof,
+		OmittedRevocations:  revocations % abl.RevocationsPerProof,
+		Constraints:         p.ccs.GetNbConstraints(), Iterations: iterations, Warmups: 1,
+		Clock: "CLOCK_BOOTTIME", PID: os.Getpid(), NumCPU: runtime.NumCPU(), GOMAXPROCS: runtime.GOMAXPROCS(0),
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
+	if iterations <= 0 {
+		return result, fmt.Errorf("iterations must be positive")
+	}
+	var proofs []*blsGroth16.Proof
+	var linked *linkg16.Proof
+	var measure func() error
+	if operation == "sync" {
+		result.Benchmark, result.Scope, result.Workers = "classic-sync-prove", "prove-preloaded", p.workers
+		measure = func() error {
+			var err error
+			proofs, err = p.prove()
+			return err
+		}
+	} else if operation == "auth" || operation == "verify" {
+		// The reference auth/verify phases replicate one proof before timing.
+		proof, err := groth16.Prove(p.ccs, p.pk, p.w)
+		if err != nil {
+			return result, err
+		}
+		proofs = make([]*blsGroth16.Proof, len(p.keys))
+		for i := range proofs {
+			proofs[i] = proof.(*blsGroth16.Proof)
+		}
+		linked, err = linkg16.Link(p.shared, proofs, p.keys, p.known)
+		if err != nil {
+			return result, err
+		}
+		if err := linkg16.Verify(linked, p.keys, p.known); err != nil {
+			return result, err
+		}
+		if operation == "auth" {
+			result.Benchmark, result.Scope = "classic-auth-link", "link-precomputed-proofs"
+			measure = func() error {
+				var err error
+				linked, err = linkg16.Link(p.shared, proofs, p.keys, p.known)
+				return err
+			}
+		} else {
+			result.Benchmark, result.Scope = "classic-verify", "verify-linked-proof"
+			measure = func() error { return linkg16.Verify(linked, p.keys, p.known) }
+		}
+	} else {
+		return result, fmt.Errorf("unknown classic operation %q", operation)
+	}
+	timing := clientResult{Iterations: iterations}
+	if err := measureClient(&timing, measure); err != nil {
+		return result, err
+	}
+	result.StartNS, result.EndNS, result.NSPerOp = timing.StartNS, timing.EndNS, timing.NSPerOp
+	if operation == "sync" {
+		var err error
+		linked, err = linkg16.Link(p.shared, proofs, p.keys, p.known)
+		if err != nil {
+			return result, err
+		}
+	}
+	return result, linkg16.Verify(linked, p.keys, p.known)
 }
 
 func appendClassicResult(path, result string) error {
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(filepath.Join(path, "ablation-results.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
@@ -194,4 +211,31 @@ func appendClassicResult(path, result string) error {
 		return err
 	}
 	return f.Close()
+}
+
+func runClassicBenchmarks(path string, report *benchmarkReport) {
+	for _, count := range classicRevocationCounts {
+		fmt.Fprintf(report.output, "classic revocations=%d entries_per_proof=%d phase=prepare\n", count, abl.RevocationsPerProof)
+		p, err := prepareClassic(count)
+		if err != nil {
+			report.failure("classic-prepare", err)
+			return
+		}
+		for _, operation := range []string{"sync", "auth", "verify"} {
+			fmt.Fprintf(report.output, "classic operation=%s proofs=%d constraints=%d phase=measure\n", operation, len(p.keys), p.ccs.GetNbConstraints())
+			result, err := benchmarkClassic(p, count, 5, operation)
+			if err == nil {
+				var encoded []byte
+				encoded, err = json.Marshal(result)
+				if err == nil {
+					report.add(string(encoded), "")
+					err = appendClassicResult(path, string(encoded))
+				}
+			}
+			if err != nil {
+				report.failure("classic-"+operation, err)
+				return
+			}
+		}
+	}
 }

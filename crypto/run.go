@@ -1,10 +1,10 @@
 package crypto
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 
+	_ "github.com/akakou/zk-ban-android"
 	_ "golang.org/x/mobile/bind"
 )
 
@@ -15,30 +15,20 @@ func Benchmark(path string) string {
 	return runBenchmarkSuite(path, os.Stdout, runClientBenchmarks, runClassicBenchmarks)
 }
 
+// BenchmarkClient runs the existing proof-only measurement for one operation.
+func BenchmarkClient(path, operation string) string {
+	report := &benchmarkReport{output: os.Stdout}
+	if operation != "sync" && operation != "auth" && operation != "update" {
+		report.failure("zkban-client", fmt.Errorf("unknown operation %q", operation))
+	} else if err := runSelectedClientBenchmarks(path, report, operation); err != nil {
+		report.failure("zkban-"+operation+"-prove", err)
+	}
+	return report.finish()
+}
+
 // BenchmarkClassic remains available for running only the classic ablation.
 func BenchmarkClassic(path string) string {
 	report := &benchmarkReport{output: os.Stdout}
 	runClassicBenchmarks(path, report)
 	return report.finish()
-}
-
-func runClassicBenchmarks(path string, report *benchmarkReport) {
-	for _, count := range classicRevocationCounts {
-		fmt.Fprintf(report.output, "classic revocations=%d phase=prepare\n", count)
-		result, err := benchmarkAblation(path, count, 5)
-		if err == nil {
-			// Retain the measurement even if persisting it fails.
-			report.add(result, "")
-			err = appendClassicResult(path, result)
-		}
-		if err != nil {
-			failure, _ := json.Marshal(struct {
-				Benchmark   string `json:"benchmark"`
-				Revocations int    `json:"revocations"`
-				Error       string `json:"error"`
-			}{"classic-load-prove", count, err.Error()})
-			report.add(string(failure), "")
-			break
-		}
-	}
 }

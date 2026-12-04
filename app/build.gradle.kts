@@ -4,6 +4,15 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Compile the production workers without maintaining benchmark copies.
+val workerSources = tasks.register<Sync>("syncWorkerSources") {
+    from("../../zk-ban-android/ZKBanAndroid/app/src/main/java") {
+        include("com/akakou/zkbanandroid/SwitchWorker.kt", "com/akakou/zkbanandroid/UpdateWorker.kt")
+    }
+    into(layout.buildDirectory.dir("generated/workerSources"))
+    doFirst { check(source.files.size == 2) { "Expected SwitchWorker.kt and UpdateWorker.kt in ../zk-ban-android" } }
+}
+
 android {
     namespace = "com.akakou.zkbanandroid.bench"
     compileSdk = 35
@@ -20,6 +29,8 @@ android {
 
     buildTypes {
         release {
+            isDebuggable = false
+            isJniDebuggable = false
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -38,9 +49,14 @@ android {
     buildFeatures {
         compose = true
     }
+    sourceSets.getByName("main").java.srcDir(workerSources.map { it.destinationDir })
 }
 
+tasks.named("preBuild") { dependsOn(workerSources) }
+
 dependencies {
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.concurrent.futures)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
@@ -51,6 +67,7 @@ dependencies {
     implementation(libs.androidx.material3)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.work.testing)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)

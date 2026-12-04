@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+export GOFLAGS="${GOFLAGS:+$GOFLAGS }-buildvcs=false"
 
 # Use the same mobile version for gomobile, gobind and the linked Go runtime.
 mobile_tools=$(mktemp -d)
@@ -12,4 +13,4 @@ gomobile bind \
     -target="${GOMOBILE_TARGET:-android/arm64}" \
     -androidapi="${ANDROID_API:-30}" \
     -o zk-ban-bench.aar \
-    .
+    . github.com/akakou/zk-ban-android

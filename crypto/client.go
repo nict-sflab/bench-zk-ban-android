@@ -75,6 +75,10 @@ func clientBenchmarks() ([]clientBenchmark, error) {
 }
 
 func runClientBenchmarks(path string, report *benchmarkReport) error {
+	return runSelectedClientBenchmarks(path, report, "")
+}
+
+func runSelectedClientBenchmarks(path string, report *benchmarkReport, operation string) error {
 	benchmarks, err := clientBenchmarks()
 	if err != nil {
 		return err
@@ -85,6 +89,9 @@ func runClientBenchmarks(path string, report *benchmarkReport) error {
 	fmt.Fprintf(report.output, "goos: %s\ngoarch: %s\npkg: github.com/akakou/benchzkban/crypto\n", runtime.GOOS, runtime.GOARCH)
 	var client clientProvers
 	for _, benchmark := range benchmarks {
+		if operation != "" && benchmark.operation != operation {
+			continue
+		}
 		runtime.GC()
 		fmt.Fprintf(report.output, "%s service=%s D=%d E=%g T=%d K=%d phase=prepare\n", benchmark.operation,
 			benchmark.setting.Service, benchmark.setting.D, benchmark.setting.E, benchmark.setting.T, benchmark.setting.K)
